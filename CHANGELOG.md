@@ -9,5 +9,7 @@
 - Fail closed when official Groth16 mode is requested without an official verifier adapter.
 - Add malicious-relay, evidence-substitution, malformed-message, and sparse-array regression tests.
 - Bound the reference relay integration to a non-resettable opening deadline.
+- Validate every key, deck, and root returned by an injected crypto adapter before transport.
+- Reject short secure-random buffers instead of allowing permutation sampling to spin indefinitely.
 
 This release is a development preflight. It is not an audited official-game release.
