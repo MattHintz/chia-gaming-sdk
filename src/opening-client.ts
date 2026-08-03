@@ -1,5 +1,6 @@
 import {
   MENTAL_POKER_CHUNK_COUNT,
+  MENTAL_POKER_DECK_SIZE,
   MENTAL_POKER_MAX_CARDS_PER_CHUNK,
   type CipherCardV1,
   type CurvePointV1,
@@ -16,7 +17,14 @@ import {
   type Seat,
 } from "./types";
 import { DeckChunkAssembler, canonicalJson, hashCanonical, verifyOpeningEvidence } from "./transcript";
-import { assertDistinctPublicKeys, parseDeckChunk, parseKeySubmission } from "./validation";
+import {
+  assertCipherCard,
+  assertCurvePoint,
+  assertDistinctPublicKeys,
+  assertHash256,
+  parseDeckChunk,
+  parseKeySubmission,
+} from "./validation";
 
 export interface MentalPokerCryptoAdapterV1 {
   canonical_deck_json(): string;
@@ -208,14 +216,14 @@ export class MentalPokerOpeningCoordinatorV1 {
     if (!this.keySubmission) {
       this.secretScalar = this.randomScalar();
       const proofNonce = this.randomScalar();
-      const publicKey = this.parse<CurvePointV1>(this.crypto.public_key_json(this.secretScalar));
+      const publicKey = this.parseCurvePoint(this.crypto.public_key_json(this.secretScalar), "local public key");
       const proof = this.parse<EncryptionKeyPossessionV1>(this.crypto.create_key_possession_proof_json(
         contextHash,
         seat,
         this.secretScalar,
         proofNonce,
       ));
-      this.keySubmission = {
+      const submission: MentalPokerKeySubmissionV1 = {
         type: "MentalPokerKeySubmissionV1",
         version: 1,
         matchId,
@@ -224,6 +232,13 @@ export class MentalPokerOpeningCoordinatorV1 {
         publicKey,
         proof,
       };
+      this.keySubmission = parseKeySubmission(submission, matchId, contextHash, seat);
+      if (!this.crypto.verify_key_possession_proof_json(
+        JSON.stringify(proof),
+        contextHash,
+        seat,
+        JSON.stringify(publicKey),
+      )) throw new Error("crypto adapter produced an invalid local key-possession proof");
     }
     await this.transport.sendKey(this.keySubmission);
   }
@@ -247,13 +262,14 @@ export class MentalPokerOpeningCoordinatorV1 {
       throw new Error("relay substituted this player's encryption key");
     }
     this.keys = keys;
-    this.aggregatePublicKey = this.parse<CurvePointV1>(
+    this.aggregatePublicKey = this.parseCurvePoint(
       this.crypto.aggregate_public_keys_json(JSON.stringify([keys[0].publicKey, keys[1].publicKey])),
+      "aggregate public key",
     );
   }
 
   private canonicalDeck(): CipherCardV1[] {
-    return this.parse<CipherCardV1[]>(this.crypto.canonical_deck_json());
+    return this.parseDeck(this.crypto.canonical_deck_json(), "canonical deck");
   }
 
   private async submitShuffle(shuffleNumber: Seat, inputDeck: CipherCardV1[]): Promise<void> {
@@ -261,17 +277,19 @@ export class MentalPokerOpeningCoordinatorV1 {
     const contextHash = this.required(this.contextHash, "opening context is missing");
     const aggregate = this.required(this.aggregatePublicKey, "aggregate encryption key is missing");
     if (!this.localShuffles[shuffleNumber]) {
-      const inputDeckRoot = this.crypto.deck_root_json(JSON.stringify(inputDeck)) as Hash256;
+      const inputDeckRoot = this.crypto.deck_root_json(JSON.stringify(inputDeck));
+      assertHash256(inputDeckRoot, "input deck root");
       const witness: ShuffleWitnessV1 = {
         permutation: this.randomPermutation(),
         rerandomizers: Array.from({ length: 52 }, () => this.randomScalar()),
       };
-      const output = this.parse<CipherCardV1[]>(this.crypto.rerandomize_and_permute_json(
+      const output = this.parseDeck(this.crypto.rerandomize_and_permute_json(
         JSON.stringify(inputDeck),
         JSON.stringify(aggregate),
         JSON.stringify(witness),
-      ));
-      const outputDeckRoot = this.crypto.deck_root_json(JSON.stringify(output)) as Hash256;
+      ), "shuffled deck");
+      const outputDeckRoot = this.crypto.deck_root_json(JSON.stringify(output));
+      assertHash256(outputDeckRoot, "output deck root");
       this.localShuffles[shuffleNumber] = Array.from({ length: MENTAL_POKER_CHUNK_COUNT }, (_, chunkIndex) => ({
         type: "MentalPokerDeckChunkV1" as const,
         version: 1 as const,
@@ -439,7 +457,7 @@ export class MentalPokerOpeningCoordinatorV1 {
       const modulus = index + 1;
       const ceiling = Math.floor(256 / modulus) * modulus;
       let sample = 256;
-      while (sample >= ceiling) sample = this.randomBytes(1)[0] ?? 256;
+      while (sample >= ceiling) sample = this.randomByte();
       const swap = sample % modulus;
       const current = values[index];
       values[index] = values[swap] as number;
@@ -450,6 +468,27 @@ export class MentalPokerOpeningCoordinatorV1 {
 
   private parse<T>(json: string): T {
     return JSON.parse(json) as T;
+  }
+
+  private parseCurvePoint(json: string, name: string): CurvePointV1 {
+    const point = this.parse<unknown>(json);
+    assertCurvePoint(point, name);
+    return point;
+  }
+
+  private parseDeck(json: string, name: string): CipherCardV1[] {
+    const deck = this.parse<unknown>(json);
+    if (!Array.isArray(deck) || deck.length !== MENTAL_POKER_DECK_SIZE) {
+      throw new Error(`${name} must contain exactly ${MENTAL_POKER_DECK_SIZE} encrypted cards`);
+    }
+    deck.forEach((card, index) => assertCipherCard(card, `${name}[${index}]`));
+    return deck;
+  }
+
+  private randomByte(): number {
+    const bytes = this.randomBytes(1);
+    if (bytes.length !== 1) throw new Error("secure random source returned the wrong length");
+    return bytes[0] as number;
   }
 
   private required<T>(value: T | null, message: string): T {

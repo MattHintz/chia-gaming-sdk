@@ -112,6 +112,46 @@ describe("transport-neutral opening coordinator", () => {
     })).rejects.toThrow("cardStart is noncanonical");
   });
 
+  it("fails closed when a crypto adapter returns a noncanonical deck", async () => {
+    const sentKeys: MentalPokerKeySubmissionV1[] = [];
+    const coordinator = new MentalPokerOpeningCoordinatorV1({
+      crypto: { ...cryptoAdapter(), canonical_deck_json: () => JSON.stringify(canonicalDeck().slice(0, 51)) },
+      sha256Hex: (value) => createHash("sha256").update(value).digest("hex"),
+      randomBytes: (length) => new Uint8Array(length).fill(7),
+      transport: {
+        sendKey: async (message) => { sentKeys.push(message); },
+        sendDeckChunk: async () => undefined,
+        sendAcknowledgement: async () => undefined,
+      },
+    });
+    await coordinator.handle(required(0));
+    await expect(coordinator.handle({
+      type: "MentalPokerOpeningEventV1", version: 1, phase: "keys_ready", matchId, contextHash,
+      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal",
+      keys: [sentKeys[0], key(1)],
+    })).rejects.toThrow("exactly 52 encrypted cards");
+  });
+
+  it("fails closed instead of looping when the random source returns a short buffer", async () => {
+    const sentKeys: MentalPokerKeySubmissionV1[] = [];
+    const coordinator = new MentalPokerOpeningCoordinatorV1({
+      crypto: cryptoAdapter(),
+      sha256Hex: (value) => createHash("sha256").update(value).digest("hex"),
+      randomBytes: (length) => length === 1 ? new Uint8Array() : new Uint8Array(length).fill(9),
+      transport: {
+        sendKey: async (message) => { sentKeys.push(message); },
+        sendDeckChunk: async () => undefined,
+        sendAcknowledgement: async () => undefined,
+      },
+    });
+    await coordinator.handle(required(0));
+    await expect(coordinator.handle({
+      type: "MentalPokerOpeningEventV1", version: 1, phase: "keys_ready", matchId, contextHash,
+      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal",
+      keys: [sentKeys[0], key(1)],
+    })).rejects.toThrow("secure random source returned the wrong length");
+  });
+
   it("accepts a valid bilateral transcript and rejects self-consistent substituted evidence", async () => {
     const { coordinator, sentKeys, sentChunks, sentAcks, statuses } = harness();
     await coordinator.handle(required(0));
