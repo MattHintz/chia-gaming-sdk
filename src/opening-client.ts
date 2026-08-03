@@ -416,7 +416,8 @@ export class MentalPokerOpeningCoordinatorV1 {
     const seat = this.required(this.seat, "opening seat is missing");
     if (seat === 1) {
       const chunks = this.required(this.localShuffles[1], "local final shuffle is missing");
-      const cards = chunks.flatMap((chunk) => chunk.cards);
+      const cards: CipherCardV1[] = [];
+      for (const chunk of chunks) cards.push(...chunk.cards);
       if (cards.length !== MENTAL_POKER_DECK_SIZE) throw new Error("local final encrypted deck is incomplete");
       return cards;
     }
