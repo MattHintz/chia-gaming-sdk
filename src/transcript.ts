@@ -69,7 +69,8 @@ export class DeckChunkAssembler {
         throw new MentalPokerProtocolError("REPLAY", "deck chunks disagree on committed roots");
       }
     }
-    const cards = chunks.flatMap((chunk) => chunk.cards);
+    const cards: MentalPokerDeckChunkV1["cards"] = [];
+    for (const chunk of chunks) cards.push(...chunk.cards);
     if (cards.length !== MENTAL_POKER_DECK_SIZE) {
       throw new MentalPokerProtocolError("INVALID_MESSAGE", "assembled deck is not 52 cards");
     }
