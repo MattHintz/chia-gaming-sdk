@@ -1,0 +1,9 @@
+Chia Gaming SDK
+Copyright 2026 Matt Hintz and contributors
+
+This product is an independent extension layer for Chia Gaming. It is not an
+official Chia Network product and does not replace or redistribute Chia Gaming.
+
+The mental-poker protocol design was informed by Gear Foundation's MIT-licensed
+ZK Mental Poker implementation, pinned in the consuming project's provenance
+manifest. No Gear source code is included in this TypeScript package.
