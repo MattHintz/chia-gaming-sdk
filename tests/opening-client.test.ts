@@ -53,10 +53,14 @@ function key(seat: 0 | 1, keyPoint = point(`opponent:${seat}`), nestedMatchId = 
   };
 }
 
-function required(yourSeat: 0 | 1, proofMode: "well_formed_only" | "groth16_verified" = "well_formed_only"): MentalPokerOpeningEventV1 {
+function required(
+  yourSeat: 0 | 1,
+  proofMode: "well_formed_only" | "groth16_verified" = "well_formed_only",
+  dealAuthority: "legacy-server-commit-reveal" | "mental-poker-encrypted-deck" = "legacy-server-commit-reveal",
+): MentalPokerOpeningEventV1 {
   return {
     type: "MentalPokerOpeningEventV1", version: 1, phase: "key_required", matchId, contextHash,
-    yourSeat, keyAccepted: false, proofMode, dealAuthority: "legacy-server-commit-reveal", deckSize: 52, maxCardsPerChunk: 4,
+    yourSeat, keyAccepted: false, proofMode, dealAuthority, deckSize: 52, maxCardsPerChunk: 4,
   };
 }
 
@@ -154,11 +158,11 @@ describe("transport-neutral opening coordinator", () => {
 
   it("accepts a valid bilateral transcript and rejects self-consistent substituted evidence", async () => {
     const { coordinator, sentKeys, sentChunks, sentAcks, statuses } = harness();
-    await coordinator.handle(required(0));
+    await coordinator.handle(required(0, "well_formed_only", "mental-poker-encrypted-deck"));
     const keys = [sentKeys[0], key(1)] as [MentalPokerKeySubmissionV1, MentalPokerKeySubmissionV1];
     await coordinator.handle({
       type: "MentalPokerOpeningEventV1", version: 1, phase: "keys_ready", matchId, contextHash,
-      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal", keys,
+      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "mental-poker-encrypted-deck", keys,
     });
     expect(sentChunks).toHaveLength(13);
     const firstInput = sentChunks[0].inputDeckRoot;
@@ -176,7 +180,7 @@ describe("transport-neutral opening coordinator", () => {
     expect(sentAcks).toHaveLength(1);
     const acknowledgement1: MentalPokerOpeningAckV1 = { ...sentAcks[0], playerSeat: 1 };
     const evidence = buildOpeningEvidence({
-      matchId, contextHash, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal",
+      matchId, contextHash, proofMode: "well_formed_only", dealAuthority: "mental-poker-encrypted-deck",
       keys,
       keyProofHashes: [hashCanonical(keys[0].proof, (value) => createHash("sha256").update(value).digest("hex")),
         hashCanonical(keys[1].proof, (value) => createHash("sha256").update(value).digest("hex"))],
@@ -189,9 +193,12 @@ describe("transport-neutral opening coordinator", () => {
     }, (value) => createHash("sha256").update(value).digest("hex"));
     await coordinator.handle({
       type: "MentalPokerOpeningEventV1", version: 1, phase: "ready", matchId, contextHash,
-      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal", evidence,
+      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "mental-poker-encrypted-deck", evidence,
     });
     expect(statuses).toContain("ready");
+    const deal = coordinator.createDealCoordinator(1, 0);
+    expect(deal.requests()).toHaveLength(9);
+    expect(deal.requests()[0].openingTranscriptRoot).toBe(evidence.transcriptRoot);
     expect(verifyOpeningKeyPossessionEvidence(evidence, cryptoAdapter(),
       (value) => createHash("sha256").update(value).digest("hex"))).toBe(true);
 
@@ -207,7 +214,7 @@ describe("transport-neutral opening coordinator", () => {
     const substituted = { ...body, transcriptRoot: hashCanonical(body, (value) => createHash("sha256").update(value).digest("hex")) };
     await expect(coordinator.handle({
       type: "MentalPokerOpeningEventV1", version: 1, phase: "ready", matchId, contextHash,
-      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "legacy-server-commit-reveal", evidence: substituted,
+      yourSeat: 0, proofMode: "well_formed_only", dealAuthority: "mental-poker-encrypted-deck", evidence: substituted,
     })).rejects.toThrow("substituted a player encryption key");
   });
 });

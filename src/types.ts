@@ -2,6 +2,7 @@ export const MENTAL_POKER_OPENING_VERSION = 1 as const;
 export const MENTAL_POKER_DECK_SIZE = 52 as const;
 export const MENTAL_POKER_MAX_CARDS_PER_CHUNK = 4 as const;
 export const MENTAL_POKER_CHUNK_COUNT = 13 as const;
+export const MENTAL_POKER_HOLDEM_DEALT_CARD_COUNT = 9 as const;
 
 /** Suggested application opcodes. Transports may map these to another framed channel. */
 export const MENTAL_POKER_OPCODES = Object.freeze({
@@ -9,6 +10,8 @@ export const MENTAL_POKER_OPCODES = Object.freeze({
   key: 13,
   deckChunk: 14,
   acknowledgement: 15,
+  dealPartial: 16,
+  privateReceipt: 17,
 } as const);
 
 export type Seat = 0 | 1;
@@ -24,6 +27,24 @@ export interface CurvePointV1 {
 export interface CipherCardV1 {
   c0: CurvePointV1;
   c1: CurvePointV1;
+}
+
+export interface ChaumPedersenProofV1 {
+  a: CurvePointV1;
+  b: CurvePointV1;
+  z: ScalarHex;
+}
+
+/** A card-bound, context-bound proof that one frozen player key produced this share. */
+export interface PartialDecryptionV1 {
+  type: "PartialDecryptionV1";
+  contextHash: Hash256;
+  playerSeat: Seat;
+  cardPosition: number;
+  publicKey: CurvePointV1;
+  ciphertextC0: CurvePointV1;
+  share: CurvePointV1;
+  proof: ChaumPedersenProofV1;
 }
 
 export interface EncryptionKeyPossessionV1 {
@@ -145,6 +166,142 @@ export interface MentalPokerOpeningEvidenceV1 {
   finalDeckRoot: Hash256;
   acknowledgedBy: [Seat, Seat];
   transcriptRoot: Hash256;
+}
+
+export type MentalPokerCardVisibilityV1 = "private" | "public";
+export type MentalPokerCardPurposeV1 = "hole" | "flop" | "turn" | "river";
+
+/**
+ * One visible card in the canonical heads-up Hold'em deal plan. Positions 4, 8, and 10 are
+ * deliberately absent: they are the encrypted burn cards before flop, turn, and river.
+ */
+export interface MentalPokerDealSlotV1 {
+  sequence: number;
+  cardPosition: number;
+  visibility: MentalPokerCardVisibilityV1;
+  ownerSeat: Seat | null;
+  purpose: MentalPokerCardPurposeV1;
+}
+
+export interface MentalPokerDealRequestV1 extends MentalPokerDealSlotV1 {
+  type: "MentalPokerDealRequestV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  buttonSeat: Seat;
+  openingTranscriptRoot: Hash256;
+  finalDeckRoot: Hash256;
+  dealContextHash: Hash256;
+  encryptedCardHash: Hash256;
+  previousRequestHash: Hash256;
+  requestHash: Hash256;
+}
+
+export type MentalPokerPartialDisclosureV1 = "deal" | "terminal";
+
+/**
+ * A relay-safe wrapper around a Chaum-Pedersen partial decryption. Private deal shares have one
+ * recipient; terminal shares and public-board shares are broadcastable.
+ */
+export interface MentalPokerPartialDecryptionMessageV1 {
+  type: "MentalPokerPartialDecryptionMessageV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  requestHash: Hash256;
+  playerSeat: Seat;
+  recipientSeat: Seat | null;
+  disclosure: MentalPokerPartialDisclosureV1;
+  partial: PartialDecryptionV1;
+  messageHash: Hash256;
+}
+
+/** Public commitment that an owner recovered one private card without revealing its value. */
+export interface MentalPokerPrivateCardReceiptV1 {
+  type: "MentalPokerPrivateCardReceiptV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  requestHash: Hash256;
+  ownerSeat: Seat;
+  cardCommitment: Hash256;
+  receiptHash: Hash256;
+}
+
+/** Local-only material. Publishing the salt before terminal reveal would disclose the card. */
+export interface MentalPokerPrivateCardRecoveryV1 {
+  requestHash: Hash256;
+  cardIndex: number;
+  commitmentSalt: Hash256;
+  receipt: MentalPokerPrivateCardReceiptV1;
+}
+
+/** Canonical progress snapshot intended to be co-signed inside the Chia Gaming channel state. */
+export interface MentalPokerDealProgressV1 {
+  type: "MentalPokerDealProgressV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  dealContextHash: Hash256;
+  sequence: number;
+  requestHash: Hash256;
+  status: "waiting-for-shares" | "shares-verified" | "card-recovered";
+  requiredShareSeats: Seat[];
+  receivedShares: Array<{ playerSeat: Seat; messageHash: Hash256 }>;
+  missingShareSeats: Seat[];
+  privateReceiptHash: Hash256 | null;
+  publicRevealHash: Hash256 | null;
+  progressHash: Hash256;
+}
+
+export interface MentalPokerPublicCardRevealV1 {
+  type: "MentalPokerPublicCardRevealV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  requestHash: Hash256;
+  cardIndex: number;
+  partials: [MentalPokerPartialDecryptionMessageV1, MentalPokerPartialDecryptionMessageV1];
+  revealHash: Hash256;
+}
+
+/** Terminal opening of a previously committed private card. */
+export interface MentalPokerPrivateCardRevealV1 {
+  type: "MentalPokerPrivateCardRevealV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  requestHash: Hash256;
+  ownerSeat: Seat;
+  cardIndex: number;
+  commitmentSalt: Hash256;
+  receipt: MentalPokerPrivateCardReceiptV1;
+  partials: [MentalPokerPartialDecryptionMessageV1, MentalPokerPartialDecryptionMessageV1];
+  revealHash: Hash256;
+}
+
+export interface MentalPokerDealEvidenceV1 {
+  type: "MentalPokerDealEvidenceV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  buttonSeat: Seat;
+  openingTranscriptRoot: Hash256;
+  finalDeckRoot: Hash256;
+  dealContextHash: Hash256;
+  status: "in-progress" | "board-complete";
+  requests: MentalPokerDealRequestV1[];
+  privateReceipts: MentalPokerPrivateCardReceiptV1[];
+  publicReveals: MentalPokerPublicCardRevealV1[];
+  transcriptRoot: Hash256;
+}
+
+export interface MentalPokerTerminalDealEvidenceV1 {
+  type: "MentalPokerTerminalDealEvidenceV1";
+  version: 1;
+  dealEvidence: MentalPokerDealEvidenceV1;
+  privateReveals: MentalPokerPrivateCardRevealV1[];
+  terminalRoot: Hash256;
 }
 
 export interface MentalPokerOpeningReadyV1 {

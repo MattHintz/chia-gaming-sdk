@@ -13,7 +13,11 @@ application plumbing around:
 - encrypted-deck chunking and ordered reassembly;
 - key, deck, and acknowledgement replay protection;
 - deterministic transcript construction and hashing;
-- independently replayable public key-possession evidence; and
+- independently replayable public key-possession evidence;
+- per-hole, context-separated Hold'em deal requests with encrypted burn positions;
+- private hole-card recovery from only the opponent's verified share;
+- two-share public board recovery and salted private-card receipts;
+- terminal hidden-card reveals and full cryptographic transcript replay; and
 - explicit separation of development preflight from official Groth16 verification.
 
 In other words, it can replace a game's ad hoc mental-poker opening glue; it is not a replacement
@@ -21,12 +25,21 @@ for the upstream Chia Gaming channel SDK.
 
 ## Security status
 
-`0.1.0-alpha` supports a `well_formed_only` development opening. It proves that
+`0.1.0-alpha` supports a `well_formed_only` development opening and authoritative per-hole deal
+transcript. It proves that
 both clients possess distinct encryption keys and agree on the same well-formed
-encrypted deck commitment. It does not prove that a shuffle is a private
+encrypted deck commitment. Injected Bandersnatch/WASM verification rejects malformed share proofs,
+binds each share to a unique per-hole context and encrypted card, and permits private/public card
+recovery without giving a relay the complete deck. It does not prove that a shuffle is a private
 permutation. This alpha deliberately exposes no official verifier adapter and refuses
 `groth16_verified` outright. A future audited release must add an adapter pinned to its frozen
 circuit, proving key, verifier, WASM, and CLVM hashes before that mode can open a channel.
+
+`verifyDealEvidence()` verifies canonical encoding and the evidence root only. A referee, archive,
+or independent verifier must use `verifyDealEvidenceCryptographically()` (and the corresponding
+terminal function) with the frozen opening, encrypted deck, and curve adapter before trusting card
+values. Transports must sign/channel-bind SDK messages and reject reuse of an opening root for more
+than one hole.
 
 The coordinator retains a player's secret scalar and permutation witness only in private,
 ephemeral memory; it never exposes them through the API or transport and drops its references on
@@ -39,8 +52,8 @@ Yellow Jacket Tour is the first reference consumer. Its browser supplies a
 Bandersnatch WASM adapter, Nakama relays bounded opaque messages, and the completed
 opening transcript is committed into the match result destined for Chia anchoring.
 
-## Planned standalone repository
+## Standalone repository
 
-The canonical public repository is `MattHintz/chia-gaming-sdk`. Until that
-repository is published, this package is developed and tested in the Yellow Jacket
-workspace so every API change is exercised by a real game.
+The canonical public repository is `MattHintz/chia-gaming-sdk`. The package is also developed and
+tested in the Yellow Jacket workspace so every API change is exercised by a real game before its
+public prerelease is advanced.

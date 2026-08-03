@@ -25,8 +25,10 @@ import {
   parseDeckChunk,
   parseKeySubmission,
 } from "./validation";
+import { MentalPokerDealCoordinatorV1 } from "./deal-client";
+import type { MentalPokerDealCryptoAdapterV1 } from "./deal";
 
-export interface MentalPokerCryptoAdapterV1 {
+export interface MentalPokerCryptoAdapterV1 extends MentalPokerDealCryptoAdapterV1 {
   canonical_deck_json(): string;
   public_key_json(secretScalar: string): string;
   aggregate_public_keys_json(keysJson: string): string;
@@ -43,7 +45,6 @@ export interface MentalPokerCryptoAdapterV1 {
     expectedPublicKeyJson: string,
   ): boolean;
   rerandomize_and_permute_json(deckJson: string, aggregatePublicKeyJson: string, witnessJson: string): string;
-  deck_root_json(deckJson: string): string;
 }
 
 export interface MentalPokerOpeningTransportV1 {
@@ -100,6 +101,7 @@ export class MentalPokerOpeningCoordinatorV1 {
   private assemblers: [DeckChunkAssembler, DeckChunkAssembler] = [new DeckChunkAssembler(0), new DeckChunkAssembler(1)];
   private localShuffles: [MentalPokerDeckChunkV1[] | null, MentalPokerDeckChunkV1[] | null] = [null, null];
   private acknowledgedRoot: Hash256 | null = null;
+  private readyEvidence: MentalPokerOpeningEvidenceV1 | null = null;
   private queue: Promise<void> = Promise.resolve();
   private destroyed = false;
 
@@ -133,6 +135,29 @@ export class MentalPokerOpeningCoordinatorV1 {
     this.dealAuthority = null;
     this.localShuffles = [null, null];
     this.acknowledgedRoot = null;
+    this.readyEvidence = null;
+  }
+
+  /**
+   * Seal this completed per-hole opening into an authoritative deal coordinator without exposing
+   * the player's encryption secret or the final encrypted deck through the public API.
+   */
+  createDealCoordinator(holeIndex: number, buttonSeat: Seat): MentalPokerDealCoordinatorV1 {
+    if (this.destroyed) throw new Error("mental-poker opening was destroyed");
+    const opening = this.required(this.readyEvidence, "mental-poker opening is not ready to deal");
+    const seat = this.required(this.seat, "opening seat is missing");
+    const secretScalar = this.required(this.secretScalar, "opening secret is missing");
+    return new MentalPokerDealCoordinatorV1({
+      opening,
+      finalDeck: this.finalDeckForDeal(),
+      holeIndex,
+      buttonSeat,
+      seat,
+      secretScalar,
+      crypto: this.crypto,
+      randomBytes: this.randomBytes,
+      sha256Hex: this.sha256Hex,
+    });
   }
 
   private async handleOne(event: MentalPokerOpeningEventV1): Promise<void> {
@@ -176,6 +201,7 @@ export class MentalPokerOpeningCoordinatorV1 {
         throw new Error("opening evidence transcript root is invalid");
       }
       this.validateReadyEvidence(event.evidence);
+      this.readyEvidence = event.evidence;
       this.emit("ready", event.evidence, null);
     }
   }
@@ -201,6 +227,7 @@ export class MentalPokerOpeningCoordinatorV1 {
     this.assemblers = [new DeckChunkAssembler(0), new DeckChunkAssembler(1)];
     this.localShuffles = [null, null];
     this.acknowledgedRoot = null;
+    this.readyEvidence = null;
   }
 
   private assertBound(matchId: string, contextHash: Hash256, seat: Seat): void {
@@ -383,6 +410,19 @@ export class MentalPokerOpeningCoordinatorV1 {
     if (!assembled.complete) throw new Error(`shuffle ${shuffleNumber} is not locally complete`);
     const roots = assembled.assemble();
     return { inputDeckRoot: roots.inputDeckRoot, outputDeckRoot: roots.outputDeckRoot };
+  }
+
+  private finalDeckForDeal(): CipherCardV1[] {
+    const seat = this.required(this.seat, "opening seat is missing");
+    if (seat === 1) {
+      const chunks = this.required(this.localShuffles[1], "local final shuffle is missing");
+      const cards = chunks.flatMap((chunk) => chunk.cards);
+      if (cards.length !== MENTAL_POKER_DECK_SIZE) throw new Error("local final encrypted deck is incomplete");
+      return cards;
+    }
+    const assembler = this.assemblers[1];
+    if (!assembler.complete) throw new Error("opponent final encrypted deck is incomplete");
+    return assembler.assemble().cards;
   }
 
   private validateReadyEvidence(evidence: MentalPokerOpeningEvidenceV1): void {

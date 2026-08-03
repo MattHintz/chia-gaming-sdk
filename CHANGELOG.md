@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.0-alpha.1
+
+- Add a canonical per-hole heads-up Hold'em deal plan with three encrypted burn positions.
+- Derive a unique partial-decryption proof context from the match, opening root, hole, and button.
+- Add strict Chaum-Pedersen share envelopes, recipient rules, replay handling, and withholding state.
+- Add private owner-only card recovery plus salted, non-revealing receipt commitments.
+- Add bilateral public-board recovery and terminal private-card receipt openings.
+- Add root-only and full cryptographic replay APIs with duplicate-card detection.
+- Let a completed opening create a deal coordinator without exposing its secret scalar or final deck.
+- Add two-client, forged-proof, wrong-context, conflicting-replay, withholding, and deck-substitution tests.
+
+This release is an unaudited testnet-alpha protocol brick. It is not an official-game release.
+
 ## 0.1.0-alpha.0
 
 - Add versioned two-player mental-poker opening records and suggested relay opcodes.
