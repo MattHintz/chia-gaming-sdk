@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.0-alpha.2
+
+- Add transport-neutral live-deal orchestration for private cards, board streets, and terminal reveals.
+- Add monotonic opening/deal checkpoints signed by both frozen per-hole keys.
+- Require each client to verify both signatures before acknowledging relay advancement.
+- Add an exact 120-second reconnect/15-block Chia Gaming timeout handoff record.
+- Add idempotent checkpoint replay for reconnecting clients.
+- Add state-signature domain separation and malicious context/seat/message/key tests.
+
+These checkpoint signatures protect the relay transcript; a consuming Chia game must still carry
+the checkpoint root in the upstream BLS-signed channel state before unroll or timeout.
+
 ## 0.1.0-alpha.1
 
 - Add a canonical per-hole heads-up Hold'em deal plan with three encrypted burn positions.

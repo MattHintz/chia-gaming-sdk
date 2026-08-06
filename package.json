@@ -1,6 +1,6 @@
 {
   "name": "@matt-hintz/chia-gaming-sdk",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "description": "Transport-neutral TypeScript primitives for verifiable mental-poker openings and deals in Chia Gaming applications.",
   "license": "Apache-2.0",
   "packageManager": "pnpm@10.33.2",

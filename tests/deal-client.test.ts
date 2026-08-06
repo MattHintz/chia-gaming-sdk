@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   MentalPokerDealCoordinatorV1,
+  MentalPokerLiveDealCoordinatorV1,
+  assembleCoSignedCheckpoint,
   buildDealEvidence,
+  buildTimeoutHandoff,
   buildOpeningEvidence,
   canonicalJson,
   hashCanonical,
@@ -10,12 +13,18 @@ import {
   verifyDealEvidence,
   verifyDealEvidenceCryptographically,
   verifyDealProgress,
+  verifyCoSignedCheckpoint,
+  validateCheckpointTransition,
   verifyTerminalDealEvidence,
   verifyTerminalDealEvidenceCryptographically,
   type CipherCardV1,
   type CurvePointV1,
   type Hash256,
   type MentalPokerOpeningAckV1,
+  type MentalPokerCheckpointBodyV1,
+  type MentalPokerCheckpointShareV1,
+  type MentalPokerDealCommandV1,
+  type MentalPokerDealWireArtifactV1,
   type MentalPokerPartialDecryptionMessageV1,
   type PartialDecryptionV1,
   type Seat,
@@ -48,6 +57,17 @@ function cryptoAdapter() {
       canonicalJson(proof.a) === canonicalJson(point(`a:${proof.z}`)) &&
       canonicalJson(proof.b) === canonicalJson(point(`b:${proof.z}`));
   };
+  const verifyStateSignature = (signature: {
+    type: string; contextHash: string; playerSeat: number; messageHash: string;
+    publicKey: CurvePointV1; commitment: CurvePointV1; response: string;
+  }): boolean => signature.type === "MentalPokerStateSignatureV1" &&
+    signature.response === h(canonicalJson({
+      contextHash: signature.contextHash,
+      playerSeat: signature.playerSeat,
+      messageHash: signature.messageHash,
+      publicKey: signature.publicKey,
+      commitment: signature.commitment,
+    }));
   return {
     deck_root_json: (deckJson: string) => h(canonicalJson(JSON.parse(deckJson))),
     create_partial_decryption_json: (
@@ -71,6 +91,34 @@ function cryptoAdapter() {
       return JSON.stringify({ ...statement, proof: { a: point(`a:${z}`), b: point(`b:${z}`), z } });
     },
     verify_partial_decryption_json: (partialJson: string) => verify(JSON.parse(partialJson)),
+    create_state_signature_json: (
+      contextHash: string,
+      playerSeat: number,
+      messageHash: string,
+      playerSecret: string,
+      signatureNonce: string,
+    ) => {
+      const publicKey = point(`key:${playerSecret}`);
+      const commitment = point(`signature:${signatureNonce}`);
+      const response = h(canonicalJson({ contextHash, playerSeat, messageHash, publicKey, commitment }));
+      return JSON.stringify({
+        type: "MentalPokerStateSignatureV1", contextHash, playerSeat, messageHash,
+        publicKey, commitment, response,
+      });
+    },
+    verify_state_signature_json: (
+      signatureJson: string,
+      expectedContextHash: string,
+      expectedPlayerSeat: number,
+      expectedMessageHash: string,
+      expectedPublicKeyJson: string,
+    ) => {
+      const signature = JSON.parse(signatureJson);
+      return signature.contextHash === expectedContextHash &&
+        signature.playerSeat === expectedPlayerSeat && signature.messageHash === expectedMessageHash &&
+        canonicalJson(signature.publicKey) === canonicalJson(JSON.parse(expectedPublicKeyJson)) &&
+        verifyStateSignature(signature);
+    },
     decrypt_card_json: (
       cardJson: string,
       partialsJson: string,
@@ -294,5 +342,164 @@ describe("canonical heads-up Hold'em deal", () => {
       secretScalar: secret[0], crypto, sha256Hex: sha,
       randomBytes: (length) => new Uint8Array(length).fill(1),
     })).toThrow("does not match opening evidence");
+  });
+
+  it("co-signs monotonic deal/action checkpoints and produces a Chia timeout handoff", () => {
+    const players = [coordinator(0, 60), coordinator(1, 160)];
+    const request = players[0].request(0);
+    const initial: MentalPokerCheckpointBodyV1 = {
+      type: "MentalPokerCheckpointV1",
+      version: 1,
+      matchId,
+      holeIndex: 3,
+      dealContextHash: request.dealContextHash,
+      stateNumber: 0,
+      previousCheckpointHash: opening().transcriptRoot,
+      kind: "private-deal",
+      artifactRoot: players[0].evidence().transcriptRoot,
+      actorSeat: null,
+      channelTimeoutBlocks: 15,
+    };
+    const signed = assembleCoSignedCheckpoint(
+      players[0].signCheckpoint(initial),
+      players[1].signCheckpoint(initial),
+      opening(),
+      crypto,
+      sha,
+    );
+    expect(verifyCoSignedCheckpoint(signed, opening(), crypto, sha)).toBe(true);
+
+    const action: MentalPokerCheckpointBodyV1 = {
+      ...initial,
+      stateNumber: 1,
+      previousCheckpointHash: signed.checkpointHash,
+      kind: "action",
+      artifactRoot: h("seat-0-check"),
+      actorSeat: 0,
+    };
+    expect(() => validateCheckpointTransition(signed, action)).not.toThrow();
+    expect(() => validateCheckpointTransition(signed, { ...action, stateNumber: 2 })).toThrow(/increase by one/);
+
+    const handoff = buildTimeoutHandoff(signed, request.requestHash, [1], sha);
+    expect(handoff.reconnectGraceSeconds).toBe(120);
+    expect(handoff.channelTimeoutBlocks).toBe(15);
+    expect(handoff.latestCheckpoint.checkpointHash).toBe(signed.checkpointHash);
+    expect(() => buildTimeoutHandoff(signed, request.requestHash, [1, 1], sha)).toThrow(/distinct/);
+  });
+
+  it("drives a transport-neutral live private deal, public board, and terminal reveal", async () => {
+    const deals = [coordinator(0, 70), coordinator(1, 170)] as const;
+    const privateCards: number[][] = [[], []];
+    const publicCards: number[][] = [[], []];
+    const checkpointShares: MentalPokerCheckpointShareV1[] = [];
+    const checkpointAcks: Array<{ playerSeat: Seat; checkpointHash: Hash256 }> = [];
+    const wire: Array<{ to: Seat; message: MentalPokerDealWireArtifactV1 }> = [];
+    let live!: [MentalPokerLiveDealCoordinatorV1, MentalPokerLiveDealCoordinatorV1];
+    live = ([0, 1] as Seat[]).map((seat) => new MentalPokerLiveDealCoordinatorV1({
+      opening: opening(),
+      deal: deals[seat],
+      seat,
+      crypto,
+      sha256Hex: sha,
+      transport: {
+        sendPartial: async (message) => { wire.push({ to: (1 - seat) as Seat, message }); },
+        sendPrivateReceipt: async (message) => { wire.push({ to: (1 - seat) as Seat, message }); },
+        sendPublicReveal: async (message) => { wire.push({ to: (1 - seat) as Seat, message }); },
+        sendPrivateReveal: async (message) => { wire.push({ to: (1 - seat) as Seat, message }); },
+        sendCheckpointShare: async (message) => { checkpointShares.push(message); },
+        sendCheckpointAcknowledgement: async (message) => { checkpointAcks.push(message); },
+      },
+      onPrivateCard: (_sequence, card) => { privateCards[seat].push(card); },
+      onPublicCard: (_sequence, card) => { publicCards[seat].push(card); },
+    })) as [MentalPokerLiveDealCoordinatorV1, MentalPokerLiveDealCoordinatorV1];
+    const drain = async () => {
+      while (wire.length > 0) {
+        const next = wire.shift()!;
+        await live[next.to].handle(next.message);
+      }
+    };
+
+    const first = deals[0].request(0);
+    const command = (
+      yourSeat: Seat,
+      phase: "private-required" | "flop-required" | "turn-required" | "river-required" | "terminal-required",
+      sequences: number[],
+    ): MentalPokerDealCommandV1 => ({
+      type: "MentalPokerDealEventV1", version: 1, phase, matchId, holeIndex: 3, buttonSeat: 0,
+      dealContextHash: first.dealContextHash, yourSeat, sequences,
+    });
+
+    const openingCheckpoint: MentalPokerCheckpointBodyV1 = {
+      type: "MentalPokerCheckpointV1", version: 1, matchId, holeIndex: 3,
+      dealContextHash: first.dealContextHash, stateNumber: 0,
+      previousCheckpointHash: opening().transcriptRoot, kind: "opening",
+      artifactRoot: opening().transcriptRoot, actorSeat: null, channelTimeoutBlocks: 15,
+    };
+    await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-required", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: seat,
+      checkpoint: openingCheckpoint,
+    })));
+    const openingCommitted = assembleCoSignedCheckpoint(
+      checkpointShares[0], checkpointShares[1], opening(), crypto, sha,
+    );
+    await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-committed", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: seat,
+      checkpoint: openingCommitted,
+    })));
+    // Reconnect replay is idempotent and re-acknowledges the already verified checkpoint.
+    await live[0].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-committed", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: 0,
+      checkpoint: openingCommitted,
+    });
+    expect(checkpointAcks).toHaveLength(3);
+    checkpointShares.length = 0;
+
+    await Promise.all([
+      live[0].handle(command(0, "private-required", [0, 1, 2, 3])),
+      live[1].handle(command(1, "private-required", [0, 1, 2, 3])),
+    ]);
+    await drain();
+    expect(privateCards[0].slice().sort((a, b) => a - b)).toEqual([1, 3]);
+    expect(privateCards[1].slice().sort((a, b) => a - b)).toEqual([0, 2]);
+    expect(deals[0].evidence().transcriptRoot).toBe(deals[1].evidence().transcriptRoot);
+
+    const privateCheckpoint: MentalPokerCheckpointBodyV1 = {
+      type: "MentalPokerCheckpointV1", version: 1, matchId, holeIndex: 3,
+      dealContextHash: first.dealContextHash, stateNumber: 1,
+      previousCheckpointHash: openingCommitted.checkpointHash, kind: "private-deal",
+      artifactRoot: deals[0].evidence().transcriptRoot, actorSeat: null, channelTimeoutBlocks: 15,
+    };
+    await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-required", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: seat,
+      checkpoint: privateCheckpoint,
+    })));
+    expect(checkpointShares).toHaveLength(2);
+    const committed = assembleCoSignedCheckpoint(checkpointShares[0], checkpointShares[1], opening(), crypto, sha);
+    await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-committed", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: seat,
+      checkpoint: committed,
+    })));
+    expect(checkpointAcks.slice(-2).map((ack) => ack.checkpointHash)).toEqual([
+      committed.checkpointHash, committed.checkpointHash,
+    ]);
+
+    for (const [phase, sequences] of [
+      ["flop-required", [4, 5, 6]], ["turn-required", [7]], ["river-required", [8]],
+    ] as const) {
+      await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle(command(seat, phase, [...sequences]))));
+      await drain();
+    }
+    expect(publicCards[0].slice().sort((a, b) => a - b)).toEqual([5, 6, 7, 9, 11]);
+    expect(publicCards[1].slice().sort((a, b) => a - b)).toEqual([5, 6, 7, 9, 11]);
+
+    await Promise.all(([0, 1] as Seat[]).map((seat) =>
+      live[seat].handle(command(seat, "terminal-required", [0, 1, 2, 3]))));
+    await drain();
+    expect(deals[0].terminalEvidence().terminalRoot).toBe(deals[1].terminalEvidence().terminalRoot);
   });
 });
