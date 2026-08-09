@@ -37,7 +37,7 @@ export interface MentalPokerLiveDealCoordinatorOptionsV1 {
   sha256Hex: Sha256Hex;
   transport: MentalPokerLiveDealTransportV1;
   /** Host validation for action/fold checkpoints, which are game-specific rather than card-specific. */
-  validateGameCheckpoint?: (checkpoint: MentalPokerCheckpointBodyV1) => boolean;
+  validateGameCheckpoint?: (checkpoint: MentalPokerCheckpointBodyV1, evidence?: unknown) => boolean;
   onPrivateCard?: (sequence: number, cardIndex: number) => void;
   onPublicCard?: (sequence: number, cardIndex: number) => void;
   onCheckpoint?: (checkpoint: MentalPokerCoSignedCheckpointV1) => void;
@@ -131,7 +131,7 @@ export class MentalPokerLiveDealCoordinatorV1 {
         }
       }
     } else if (command.phase === "checkpoint-required") {
-      await this.signCheckpoint(command.checkpoint);
+      await this.signCheckpoint(command.checkpoint, command.gameEvidence);
     } else if (command.phase === "checkpoint-committed") {
       if (!verifyCoSignedCheckpoint(command.checkpoint, this.options.opening, this.options.crypto, this.options.sha256Hex)) {
         throw new Error("relay supplied an invalid co-signed checkpoint");
@@ -197,7 +197,7 @@ export class MentalPokerLiveDealCoordinatorV1 {
     await this.options.transport.sendPartial(partial);
   }
 
-  private async signCheckpoint(checkpoint: MentalPokerCheckpointBodyV1): Promise<void> {
+  private async signCheckpoint(checkpoint: MentalPokerCheckpointBodyV1, gameEvidence?: unknown): Promise<void> {
     const expectedRoot = checkpoint.kind === "opening"
       ? this.options.opening.transcriptRoot
       : checkpoint.kind === "showdown"
@@ -206,7 +206,7 @@ export class MentalPokerLiveDealCoordinatorV1 {
         ? null
         : this.options.deal.evidence().transcriptRoot;
     if (expectedRoot === null) {
-      if (!this.options.validateGameCheckpoint?.(checkpoint)) {
+      if (!this.options.validateGameCheckpoint?.(checkpoint, gameEvidence)) {
         throw new Error("game checkpoint failed host legality validation");
       }
     } else if (checkpoint.artifactRoot !== expectedRoot) {

@@ -411,6 +411,8 @@ export type MentalPokerDealCommandV1 =
       dealContextHash: Hash256;
       yourSeat: Seat;
       checkpoint: MentalPokerCheckpointBodyV1;
+      /** Opaque host-game evidence whose canonical hash must equal action/fold artifactRoot. */
+      gameEvidence?: unknown;
     }
   | {
       type: "MentalPokerDealEventV1";

@@ -27,7 +27,7 @@ for the upstream Chia Gaming channel SDK.
 
 ## Security status
 
-`0.1.0-alpha.2` supports a `well_formed_only` development opening and authoritative per-hole deal
+`0.1.0-alpha.3` supports a `well_formed_only` development opening and authoritative per-hole deal
 transcript. It proves that
 both clients possess distinct encryption keys and agree on the same well-formed
 encrypted deck commitment. Injected Bandersnatch/WASM verification rejects malformed share proofs,
@@ -59,6 +59,9 @@ Yellow Jacket Tour is the first reference consumer. Its browser supplies a Bande
 adapter, Nakama relays bounded opaque messages, and the live engine pauses until both clients
 verify each encrypted-card checkpoint. Nakama never receives a private card before terminal
 showdown evidence; folded holdings remain private, and generic state frames never carry hole cards.
+Yellow Jacket's host-evidence hook additionally replays each legal betting action before the SDK
+checkpoint is signed, then nests that checkpoint under the application's ordered BLS Chia Gaming
+state. The SDK itself intentionally owns neither poker rules nor the upstream channel lifecycle.
 
 ## Standalone repository
 

@@ -409,6 +409,8 @@ describe("canonical heads-up Hold'em deal", () => {
         sendCheckpointShare: async (message) => { checkpointShares.push(message); },
         sendCheckpointAcknowledgement: async (message) => { checkpointAcks.push(message); },
       },
+      validateGameCheckpoint: (checkpoint, evidence) =>
+        checkpoint.artifactRoot === h(canonicalJson(evidence)),
       onPrivateCard: (_sequence, card) => { privateCards[seat].push(card); },
       onPublicCard: (_sequence, card) => { publicCards[seat].push(card); },
     })) as [MentalPokerLiveDealCoordinatorV1, MentalPokerLiveDealCoordinatorV1];
@@ -487,6 +489,27 @@ describe("canonical heads-up Hold'em deal", () => {
     expect(checkpointAcks.slice(-2).map((ack) => ack.checkpointHash)).toEqual([
       committed.checkpointHash, committed.checkpointHash,
     ]);
+    checkpointShares.length = 0;
+    const actionEvidence = { type: "TestActionV1", seat: 0, kind: "check" };
+    const actionCheckpoint: MentalPokerCheckpointBodyV1 = {
+      ...privateCheckpoint,
+      stateNumber: 2,
+      previousCheckpointHash: committed.checkpointHash,
+      kind: "action",
+      artifactRoot: h(canonicalJson(actionEvidence)),
+      actorSeat: 0,
+    };
+    await Promise.all(([0, 1] as Seat[]).map((seat) => live[seat].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-required", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: seat,
+      checkpoint: actionCheckpoint, gameEvidence: actionEvidence,
+    })));
+    expect(checkpointShares).toHaveLength(2);
+    await expect(live[0].handle({
+      type: "MentalPokerDealEventV1", version: 1, phase: "checkpoint-required", matchId,
+      holeIndex: 3, buttonSeat: 0, dealContextHash: first.dealContextHash, yourSeat: 0,
+      checkpoint: actionCheckpoint, gameEvidence: { ...actionEvidence, seat: 1 },
+    })).rejects.toThrow(/host legality/);
 
     for (const [phase, sequences] of [
       ["flop-required", [4, 5, 6]], ["turn-required", [7]], ["river-required", [8]],

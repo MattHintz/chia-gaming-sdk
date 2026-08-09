@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
+- Carry opaque host-game evidence beside action/fold checkpoint proposals.
+- Require the consuming game to validate that evidence before either player signs the checkpoint.
+- Preserve the frozen checkpoint wire body: the evidence remains outside the signed body while its
+  canonical hash is committed by `artifactRoot`.
+- Exercise the hook in Yellow Jacket's BLS-signed Chia Gaming channel integration.
+
+This remains an unaudited testnet-alpha extension layer, not a replacement state-channel SDK.
+
 ## 0.1.0-alpha.2
 
 - Add transport-neutral live-deal orchestration for private cards, board streets, and terminal reveals.
