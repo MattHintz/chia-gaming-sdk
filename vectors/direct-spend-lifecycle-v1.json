@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "chiaGamingRev": "31d975dce019c315741f572bdecbbc351bca4117",
+  "description": "Deterministic keys 1-8; canonical Yellow Jacket game accepted at state 2. Never use these keys live.",
+  "spends": {
+    "channelToUnroll": {
+      "kind": "channel-to-unroll",
+      "spendStateNumber": 2,
+      "coinId": "0x4bb6563dcb4755a21da2c5ca8380a29fb21a4fb36a8a54466ef11a1e3d4ff2e0",
+      "parentCoinId": "0x4242424242424242424242424242424242424242424242424242424242424242",
+      "puzzleHash": "0x0e88bae46b5c814ca95b2ac847b51a619c94d12744b3607378023526a05bb563",
+      "unrollConditionsHash": "0x053de07dc14767261b9c60107caa80d898b8cd74f4607f4dfbf757637ad491eb",
+      "timeoutBlocks": null
+    },
+    "preemptUnroll": {
+      "kind": "preempt-unroll",
+      "spendStateNumber": 1,
+      "coinId": "0xb03f64c20dbd4f31aa094e947af9b0e39696cc26c6f447c85eb91f8848fbf2d6",
+      "parentCoinId": "0x4bb6563dcb4755a21da2c5ca8380a29fb21a4fb36a8a54466ef11a1e3d4ff2e0",
+      "puzzleHash": "0xae7c419bc450561bcc7003f88d414f64ae74a2c8e9b3be2707c2231084dcde11",
+      "unrollConditionsHash": "0xaced0a2ff0155fdee6fede1102d1cc572e5f1d1a0493efa505f1b2a2ac33ac3d",
+      "timeoutBlocks": null
+    },
+    "timeoutUnroll": {
+      "kind": "timeout-unroll",
+      "spendStateNumber": 2,
+      "coinId": "0x37926a06d9f2f703bc7c1a790e814abb962fdd5433888b26693b88acd9a15802",
+      "parentCoinId": "0x4bb6563dcb4755a21da2c5ca8380a29fb21a4fb36a8a54466ef11a1e3d4ff2e0",
+      "puzzleHash": "0x06a1da914a8259bac3ce104cc8e2051be07894c06624cf1ce1c2c45b0a4a1b42",
+      "unrollConditionsHash": "0x053de07dc14767261b9c60107caa80d898b8cd74f4607f4dfbf757637ad491eb",
+      "timeoutBlocks": 15
+    }
+  }
+}

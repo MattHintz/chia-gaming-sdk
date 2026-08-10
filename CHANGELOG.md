@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- Add a transport-neutral `MaterializedChiaSpendV1` wire validator for channel-to-unroll,
+  stale-state preemption, and timeout artifacts emitted by pinned Rust Chia Gaming.
+- Share Yellow Jacket's deterministic accepted-game spend metadata vector across Rust and
+  TypeScript tests.
+- Keep application request hashes out of native spend artifacts; consuming games must derive their
+  display state from the same upstream referee state instead of trusting a database association.
+
+This validates portable spend material but does not construct or replace Chia Gaming conditions.
+
+## 0.1.0-alpha.3
+
+- Carry opaque host-game evidence beside action/fold checkpoint proposals.
+- Require the consuming game to validate that evidence before either player signs the checkpoint.
+- Preserve the frozen checkpoint wire body: the evidence remains outside the signed body while its
+  canonical hash is committed by `artifactRoot`.
+- Exercise the hook in Yellow Jacket's BLS-signed Chia Gaming channel integration.
+
+This remains an unaudited testnet-alpha extension layer, not a replacement state-channel SDK.
+
+## 0.1.0-alpha.2
+
+- Add transport-neutral live-deal orchestration for private cards, board streets, and terminal reveals.
+- Add monotonic opening/deal checkpoints signed by both frozen per-hole keys.
+- Require each client to verify both signatures before acknowledging relay advancement.
+- Add an exact 120-second reconnect/15-block Chia Gaming timeout handoff record.
+- Add idempotent checkpoint replay for reconnecting clients.
+- Add state-signature domain separation and malicious context/seat/message/key tests.
+
+These checkpoint signatures protect the relay transcript; a consuming Chia game must still carry
+the checkpoint root in the upstream BLS-signed channel state before unroll or timeout.
+
 ## 0.1.0-alpha.1
 
 - Add a canonical per-hole heads-up Hold'em deal plan with three encrypted burn positions.

@@ -55,6 +55,20 @@ export interface MentalPokerDealCryptoAdapterV1 {
     expectedContextHash: string,
     expectedCardPosition: number,
   ): number;
+  create_state_signature_json(
+    contextHash: string,
+    playerSeat: number,
+    messageHash: string,
+    secretScalar: string,
+    signatureNonce: string,
+  ): string;
+  verify_state_signature_json(
+    signatureJson: string,
+    expectedContextHash: string,
+    expectedPlayerSeat: number,
+    expectedMessageHash: string,
+    expectedPublicKeyJson: string,
+  ): boolean;
 }
 
 /**

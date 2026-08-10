@@ -4,6 +4,8 @@ import type {
   MentalPokerDealEvidenceV1,
   MentalPokerDealProgressV1,
   MentalPokerDealRequestV1,
+  MentalPokerCheckpointBodyV1,
+  MentalPokerCheckpointShareV1,
   MentalPokerOpeningEvidenceV1,
   MentalPokerPartialDecryptionMessageV1,
   MentalPokerPartialDisclosureV1,
@@ -13,6 +15,7 @@ import type {
   MentalPokerPublicCardRevealV1,
   MentalPokerTerminalDealEvidenceV1,
   PartialDecryptionV1,
+  MentalPokerStateSignatureV1,
   Seat,
   Sha256Hex,
 } from "./types";
@@ -37,6 +40,7 @@ import {
   assertPartialDecryption,
   assertSeat,
 } from "./validation";
+import { mentalPokerCheckpointHash } from "./checkpoint";
 
 export interface MentalPokerDealCoordinatorOptionsV1 {
   opening: MentalPokerOpeningEvidenceV1;
@@ -436,6 +440,38 @@ export class MentalPokerDealCoordinatorV1 {
   terminalEvidence(): MentalPokerTerminalDealEvidenceV1 {
     this.assertAlive();
     return buildTerminalDealEvidence(this.evidence(), Array.from(this.privateReveals.values()), this.sha256Hex);
+  }
+
+  /** Sign one canonical deal/action checkpoint with this hole's frozen encryption key. */
+  signCheckpoint(checkpoint: MentalPokerCheckpointBodyV1): MentalPokerCheckpointShareV1 {
+    this.assertAlive();
+    if (checkpoint.matchId !== this.opening.matchId || checkpoint.holeIndex !== this.dealRequests[0].holeIndex ||
+        checkpoint.dealContextHash !== this.dealRequests[0].dealContextHash) {
+      throw new Error("checkpoint changed the frozen deal binding");
+    }
+    const checkpointHash = mentalPokerCheckpointHash(checkpoint, this.sha256Hex);
+    const signature = JSON.parse(this.crypto.create_state_signature_json(
+      this.opening.contextHash,
+      this.seat,
+      checkpointHash,
+      this.required(this.secretScalar, "deal coordinator secret was destroyed"),
+      this.randomScalar(),
+    )) as MentalPokerStateSignatureV1;
+    if (!this.crypto.verify_state_signature_json(
+      JSON.stringify(signature),
+      this.opening.contextHash,
+      this.seat,
+      checkpointHash,
+      JSON.stringify(this.opening.playerPublicKeys[this.seat]),
+    )) throw new Error("crypto adapter produced an invalid checkpoint signature");
+    return {
+      type: "MentalPokerCheckpointShareV1",
+      version: 1,
+      checkpoint,
+      checkpointHash,
+      playerSeat: this.seat,
+      signature,
+    };
   }
 
   destroy(): void {

@@ -12,6 +12,11 @@ export const MENTAL_POKER_OPCODES = Object.freeze({
   acknowledgement: 15,
   dealPartial: 16,
   privateReceipt: 17,
+  dealEvent: 18,
+  publicReveal: 19,
+  privateReveal: 32,
+  checkpointShare: 33,
+  checkpointAcknowledgement: 34,
 } as const);
 
 export type Seat = 0 | 1;
@@ -51,6 +56,17 @@ export interface EncryptionKeyPossessionV1 {
   type: "EncryptionKeyPossessionV1";
   contextHash: Hash256;
   playerSeat: Seat;
+  publicKey: CurvePointV1;
+  commitment: CurvePointV1;
+  response: ScalarHex;
+}
+
+/** Schnorr signature by one frozen per-hole encryption key over a canonical checkpoint hash. */
+export interface MentalPokerStateSignatureV1 {
+  type: "MentalPokerStateSignatureV1";
+  contextHash: Hash256;
+  playerSeat: Seat;
+  messageHash: Hash256;
   publicKey: CurvePointV1;
   commitment: CurvePointV1;
   response: ScalarHex;
@@ -303,6 +319,130 @@ export interface MentalPokerTerminalDealEvidenceV1 {
   privateReveals: MentalPokerPrivateCardRevealV1[];
   terminalRoot: Hash256;
 }
+
+export type MentalPokerCheckpointKindV1 =
+  | "opening"
+  | "private-deal"
+  | "flop"
+  | "turn"
+  | "river"
+  | "action"
+  | "fold"
+  | "showdown";
+
+/**
+ * Minimal, transport-neutral state that both per-hole key holders sign before a relay advances.
+ * Chia Gaming remains the channel authority: this root is carried by the corresponding BLS-signed
+ * ChannelStateV1 rather than replacing its signatures, unroll, referee, or timeout lifecycle.
+ */
+export interface MentalPokerCheckpointBodyV1 {
+  type: "MentalPokerCheckpointV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  dealContextHash: Hash256;
+  stateNumber: number;
+  previousCheckpointHash: Hash256;
+  kind: MentalPokerCheckpointKindV1;
+  artifactRoot: Hash256;
+  actorSeat: Seat | null;
+  channelTimeoutBlocks: 15;
+}
+
+export interface MentalPokerCheckpointShareV1 {
+  type: "MentalPokerCheckpointShareV1";
+  version: 1;
+  checkpoint: MentalPokerCheckpointBodyV1;
+  checkpointHash: Hash256;
+  playerSeat: Seat;
+  signature: MentalPokerStateSignatureV1;
+}
+
+export interface MentalPokerCoSignedCheckpointV1 extends MentalPokerCheckpointBodyV1 {
+  checkpointHash: Hash256;
+  signatures: [MentalPokerStateSignatureV1, MentalPokerStateSignatureV1];
+}
+
+/** Relay acknowledgement sent only after a client verifies both checkpoint signatures locally. */
+export interface MentalPokerCheckpointAckV1 {
+  type: "MentalPokerCheckpointAckV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  dealContextHash: Hash256;
+  checkpointHash: Hash256;
+  playerSeat: Seat;
+}
+
+/** Exact evidence handed to Chia Gaming unroll/timeout after the signed reconnect grace expires. */
+export interface MentalPokerTimeoutHandoffV1 {
+  type: "MentalPokerTimeoutHandoffV1";
+  version: 1;
+  matchId: string;
+  holeIndex: number;
+  dealContextHash: Hash256;
+  latestCheckpoint: MentalPokerCoSignedCheckpointV1;
+  blockedRequestHash: Hash256;
+  missingShareSeats: Seat[];
+  reconnectGraceSeconds: 120;
+  channelTimeoutBlocks: 15;
+  handoffHash: Hash256;
+}
+
+export type MentalPokerDealCommandV1 =
+  | {
+      type: "MentalPokerDealEventV1";
+      version: 1;
+      phase: "private-required" | "flop-required" | "turn-required" | "river-required" | "terminal-required";
+      matchId: string;
+      holeIndex: number;
+      buttonSeat: Seat;
+      dealContextHash: Hash256;
+      yourSeat: Seat;
+      sequences: number[];
+    }
+  | {
+      type: "MentalPokerDealEventV1";
+      version: 1;
+      phase: "checkpoint-required";
+      matchId: string;
+      holeIndex: number;
+      buttonSeat: Seat;
+      dealContextHash: Hash256;
+      yourSeat: Seat;
+      checkpoint: MentalPokerCheckpointBodyV1;
+      /** Opaque host-game evidence whose canonical hash must equal action/fold artifactRoot. */
+      gameEvidence?: unknown;
+    }
+  | {
+      type: "MentalPokerDealEventV1";
+      version: 1;
+      phase: "checkpoint-committed";
+      matchId: string;
+      holeIndex: number;
+      buttonSeat: Seat;
+      dealContextHash: Hash256;
+      yourSeat: Seat;
+      checkpoint: MentalPokerCoSignedCheckpointV1;
+    }
+  | {
+      type: "MentalPokerDealEventV1";
+      version: 1;
+      phase: "withholding";
+      matchId: string;
+      holeIndex: number;
+      buttonSeat: Seat;
+      dealContextHash: Hash256;
+      yourSeat: Seat;
+      handoff: MentalPokerTimeoutHandoffV1;
+    };
+
+export type MentalPokerDealWireArtifactV1 =
+  | MentalPokerPartialDecryptionMessageV1
+  | MentalPokerPrivateCardReceiptV1
+  | MentalPokerPublicCardRevealV1
+  | MentalPokerPrivateCardRevealV1
+  | MentalPokerCheckpointShareV1;
 
 export interface MentalPokerOpeningReadyV1 {
   type: "MentalPokerOpeningEventV1";
