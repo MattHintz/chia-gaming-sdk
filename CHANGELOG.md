@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- Add a transport-neutral `MaterializedChiaSpendV1` wire validator for channel-to-unroll,
+  stale-state preemption, and timeout artifacts emitted by pinned Rust Chia Gaming.
+- Share Yellow Jacket's deterministic accepted-game spend metadata vector across Rust and
+  TypeScript tests.
+- Keep application request hashes out of native spend artifacts; consuming games must derive their
+  display state from the same upstream referee state instead of trusting a database association.
+
+This validates portable spend material but does not construct or replace Chia Gaming conditions.
+
 ## 0.1.0-alpha.3
 
 - Carry opaque host-game evidence beside action/fold checkpoint proposals.

@@ -19,7 +19,9 @@ application plumbing around:
 - two-share public board recovery and salted private-card receipts;
 - terminal hidden-card reveals and full cryptographic transcript replay;
 - transport-neutral live-deal commands, bilateral monotonic checkpoints, reconnect replay, and
-  timeout handoff records; and
+  timeout handoff records;
+- portable validation of pinned-Rust channel-to-unroll, stale-state preemption, and timeout spend
+  artifacts before player/watchtower submission; and
 - explicit separation of development preflight from official Groth16 verification.
 
 In other words, it can replace a game's ad hoc mental-poker opening glue; it is not a replacement
@@ -27,7 +29,7 @@ for the upstream Chia Gaming channel SDK.
 
 ## Security status
 
-`0.1.0-alpha.3` supports a `well_formed_only` development opening and authoritative per-hole deal
+`0.1.0-alpha.4` supports a `well_formed_only` development opening and authoritative per-hole deal
 transcript. It proves that
 both clients possess distinct encryption keys and agree on the same well-formed
 encrypted deck commitment. Injected Bandersnatch/WASM verification rejects malformed share proofs,
@@ -45,8 +47,13 @@ than one hole.
 
 The alpha checkpoint uses the frozen per-hole Bandersnatch keys to make relay advancement
 bilateral, and a relay waits for both clients to verify and acknowledge the assembled signatures.
-It is not a second state channel: the checkpoint root must be embedded in Chia Gaming's ordered,
-BLS-co-signed state for canonical unroll, stale-state preemption, and timeout enforcement.
+It is not a second state channel. A checkpoint becomes authoritative only when the consuming game
+deterministically derives it from the same Chia Gaming referee state committed by the native
+channel; attaching a request hash or database label to a valid spend is not sufficient.
+
+`validateChiaGamingDirectSpend()` validates the portable wire shape, exact pinned revision, coin
+metadata, sequence, amount, path, and timeout before submission. Spend construction and consensus
+execution remain in pinned Chia Gaming Rust/CLVM.
 
 The coordinator retains a player's secret scalar and permutation witness only in private,
 ephemeral memory; it never exposes them through the API or transport and drops its references on
